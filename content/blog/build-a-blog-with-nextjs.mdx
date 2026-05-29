@@ -1,0 +1,247 @@
+---
+title: "Building a Blog with Next.js, MDX, and Contentlayer"
+description: "A comprehensive guide to building a modern blog with markdown rendering, syntax highlighting, and a table of contents using Next.js 13."
+image: /images/blog/blog-post-1.jpg
+date: "2023-04-15"
+authors:
+  - shadcn
+---
+
+In this guide, we'll walk through building a modern blog using Next.js 13, MDX, and Contentlayer. You'll learn how to set up markdown rendering with syntax highlighting and generate a table of contents from your content.
+
+## Getting Started
+
+First, let's set up a new Next.js project with the App Router and install the necessary dependencies.
+
+```bash
+npx create-next-app@latest my-blog --typescript --tailwind --app
+cd my-blog
+```
+
+Install the content and markdown processing packages:
+
+```bash
+pnpm add contentlayer next-contentlayer rehype-pretty-code rehype-slug rehype-autolink-headings remark-gfm shiki
+```
+
+## Configuring Contentlayer
+
+Contentlayer transforms your MDX files into type-safe JSON data. Create a `contentlayer.config.js` at the root of your project:
+
+```typescript
+import { defineDocumentType, makeSource } from "contentlayer/source-files"
+import rehypePrettyCode from "rehype-pretty-code"
+import rehypeSlug from "rehype-slug"
+import remarkGfm from "remark-gfm"
+
+export const Post = defineDocumentType(() => ({
+  name: "Post",
+  filePathPattern: `blog/**/*.mdx`,
+  contentType: "mdx",
+  fields: {
+    title: { type: "string", required: true },
+    description: { type: "string" },
+    date: { type: "date", required: true },
+    published: { type: "boolean", default: true },
+    image: { type: "string", required: true },
+    authors: {
+      type: "list",
+      of: { type: "string" },
+      required: true,
+    },
+  },
+  computedFields: {
+    slug: {
+      type: "string",
+      resolve: (doc) => `/${doc._raw.flattenedPath}`,
+    },
+  },
+}))
+
+export default makeSource({
+  contentDirPath: "./content",
+  documentTypes: [Post],
+  mdx: {
+    remarkPlugins: [remarkGfm],
+    rehypePlugins: [
+      rehypeSlug,
+      [rehypePrettyCode, { theme: "github-dark" }],
+    ],
+  },
+})
+```
+
+## Setting Up Syntax Highlighting
+
+Syntax highlighting is powered by **rehype-pretty-code** and **shiki**. This gives us VS Code-quality highlighting for all languages.
+
+### Theme Configuration
+
+You can use any VS Code theme. Here's how to configure a custom theme:
+
+```typescript
+const options = {
+  theme: "github-dark",
+  onVisitLine(node) {
+    if (node.children.length === 0) {
+      node.children = [{ type: "text", value: " " }]
+    }
+  },
+  onVisitHighlightedLine(node) {
+    node.properties.className.push("line--highlighted")
+  },
+  onVisitHighlightedWord(node) {
+    node.properties.className = ["word--highlighted"]
+  },
+}
+```
+
+### Styling Code Blocks
+
+Add these styles to handle the code block rendering:
+
+```css
+[data-rehype-pretty-code-fragment] code {
+  @apply grid min-w-full break-words rounded-none border-0 bg-transparent p-0 text-sm;
+  counter-reset: line;
+}
+
+[data-rehype-pretty-code-fragment] .line {
+  @apply px-4 py-1;
+}
+
+[data-rehype-pretty-code-fragment] .line--highlighted {
+  @apply bg-slate-300 bg-opacity-10;
+}
+```
+
+## Building the Table of Contents
+
+The table of contents is generated from the markdown headings using `mdast-util-toc` and `remark`.
+
+### The TOC Utility
+
+```typescript
+import { toc } from "mdast-util-toc"
+import { remark } from "remark"
+import { visit } from "unist-util-visit"
+
+export interface TableOfContents {
+  items?: {
+    title: string
+    url: string
+    items?: TableOfContents["items"]
+  }[]
+}
+
+export async function getTableOfContents(
+  content: string
+): Promise<TableOfContents> {
+  const result = await remark().use(getToc).process(content)
+  return result.data
+}
+```
+
+### The TOC Component
+
+The component uses `IntersectionObserver` to highlight the currently visible heading:
+
+```tsx
+"use client"
+
+import * as React from "react"
+
+export function TableOfContentsComponent({ toc }) {
+  const activeHeading = useActiveItem(itemIds)
+
+  return (
+    <div className="space-y-2">
+      <p className="font-medium">On This Page</p>
+      <Tree tree={toc} activeItem={activeHeading} />
+    </div>
+  )
+}
+```
+
+## Creating MDX Components
+
+Custom MDX components give you full control over the rendered output:
+
+```tsx
+const components = {
+  h1: ({ className, ...props }) => (
+    <h1
+      className={cn(
+        "mt-2 scroll-m-20 text-4xl font-bold tracking-tight",
+        className
+      )}
+      {...props}
+    />
+  ),
+  pre: ({ className, ...props }) => (
+    <pre
+      className={cn(
+        "mb-4 mt-6 overflow-x-auto rounded-lg border bg-black py-4",
+        className
+      )}
+      {...props}
+    />
+  ),
+  code: ({ className, ...props }) => (
+    <code
+      className={cn(
+        "relative rounded border px-[0.3rem] py-[0.2rem] font-mono text-sm",
+        className
+      )}
+      {...props}
+    />
+  ),
+}
+```
+
+## Working with GFM Features
+
+GitHub Flavored Markdown adds support for tables, task lists, and more.
+
+### Tables
+
+| Feature | Support | Notes |
+| --- | --- | --- |
+| Tables | Yes | Full GFM table syntax |
+| Task Lists | Yes | Interactive checkboxes |
+| Strikethrough | Yes | Using `~~text~~` syntax |
+| Autolinks | Yes | URLs are auto-linked |
+
+### Task Lists
+
+- [x] Set up Next.js project
+- [x] Configure Contentlayer
+- [x] Add syntax highlighting
+- [x] Build table of contents component
+- [ ] Add search functionality
+- [ ] Implement RSS feed
+
+## Deployment
+
+Deploy your blog with a single command:
+
+```bash
+pnpm build && pnpm start
+```
+
+Or deploy directly to Vercel:
+
+```bash
+npx vercel --prod
+```
+
+## Conclusion
+
+You now have a fully-featured blog with:
+
+1. **Markdown rendering** via MDX and Contentlayer
+2. **Syntax highlighting** powered by shiki with VS Code themes
+3. **Table of contents** with scroll-spy active heading tracking
+4. **GFM support** for tables, task lists, and more
+
+The combination of Next.js 13, Contentlayer, and MDX provides a powerful foundation for building content-rich applications with excellent developer experience and performance.
